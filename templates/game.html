@@ -1,0 +1,216 @@
+{% macro label(key) -%}
+  {% set entry = labels[key] %}
+  {% if language == 'os' and entry.os %}<span lang="os-x-dgr">{{ entry.os }}</span>{% else %}{{ entry.ru }}{% endif %}
+{%- endmacro %}
+{% macro token() -%}<input type="hidden" name="csrf" value="{{ csrf }}">{%- endmacro %}
+{% macro turn(action) -%}
+  {{ token() }}
+  <input type="hidden" name="game" value="{{ game.id }}">
+  <input type="hidden" name="round" value="{{ game.index }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{%- endmacro %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ labels.title[language] }} · Рудзынг</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='game.css') }}">
+  <script src="{{ url_for('static', filename='game.js') }}" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <a class="brand" href="{{ url_for('index') }}"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ label('title') }}</a>
+      <div class="top-actions">
+        <form action="{{ url_for('set_language') }}" method="post">
+          {{ token() }}
+          <input type="hidden" name="view" value="{{ view }}">
+          <button class="language-switch" name="language" value="{{ 'ru' if language == 'os' else 'os' }}" type="submit"
+                  aria-label="Дигорский интерфейс" aria-pressed="{{ 'true' if language == 'os' else 'false' }}"
+                  title="{{ 'Переключить интерфейс на русский' if language == 'os' else 'Переключить интерфейс на дигорский' }}">
+            <span class="language-letter{% if language == 'ru' %} selected{% endif %}" lang="ru" aria-hidden="true">А</span>
+            <span class="language-arrow" aria-hidden="true">↔</span>
+            <span class="language-letter{% if language == 'os' %} selected{% endif %}" lang="os-x-dgr" aria-hidden="true">Ӕ</span>
+          </button>
+        </form>
+        {% if view == 'play' %}
+          <a class="top-back" href="{{ url_for('index') }}" aria-label="{{ labels.missions.ru }}" title="{{ labels.missions.ru }}"><span>{{ label('missions') }}</span><span class="arrow" aria-hidden="true">›</span></a>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="layout{% if view == 'missions' %} lobby{% endif %}">
+      <div class="landscape-panel">
+        <img class="landscape" src="{{ url_for('static', filename='valley.webp' if view == 'play' and game.mission == 2 else 'gorge.webp') }}" alt="" width="720" height="1080">
+        {% if view == 'play' %}
+          <div class="landscape-caption">
+            <strong>{{ mission.NameMission }}</strong>
+            <span>{% if game.result %}{{ game.correct }} из {{ game.orders|length }} верно{% else %}Раунд {{ game.index + 1 }} из {{ game.orders|length }}{% endif %}</span>
+          </div>
+        {% endif %}
+      </div>
+      <section class="game-panel{% if view == 'play' and not game.result %} round-panel{% endif %}" aria-labelledby="page-heading">
+        {% for note in get_flashed_messages() %}<p class="notice" role="status">{{ note }}</p>{% endfor %}
+        {% if view == 'missions' %}
+          <h1 id="page-heading">Играй со словами</h1>
+          <p class="intro">Находи лишнее слово и выбирай перевод на дигорский или русский.</p>
+          <div class="mission-list" aria-label="Миссии">
+            {% for item in missions %}
+              {% set record = mission_records[item.MissionId] %}
+              <form action="{{ url_for('begin', mission_id=item.MissionId) }}" method="post">
+                {{ token() }}
+                <button class="mission" type="submit">
+                  <span><strong>{{ item.NameMission }}</strong><small>{{ item.DescriptionMission }}</small></span>
+                  <span class="mission-action"><small>{% if record is not none %}<strong class="mission-record">Лучший {{ record }}/{{ round_counts[item.MissionId] }}</strong>{% endif %}{{ round_counts[item.MissionId] }} раундов</small><span class="arrow" aria-hidden="true">›</span></span>
+                </button>
+              </form>
+            {% endfor %}
+          </div>
+          <details class="rules">
+            <summary>Правила игры и баллы</summary>
+            <p>В каждой миссии 16 раундов. В некоторых заданиях шесть вариантов ответа. Выбирай мышью, касанием или клавишами 1–6. После ответа откроются переводы всех вариантов. В новой игре порядок вариантов перемешивается.</p>
+            <p>На миссию даются три подсказки, по одной на раунд. В поиске лишнего подсказка называет общую тему, в переводе показывает первую букву ответа.</p>
+            <dl>
+              <div><dt>3 балла</dt><dd>Все 16 ответов верные, подсказок не было.</dd></div>
+              <div><dt>2 балла</dt><dd>От 10 до 15 верных ответов с максимум двумя подсказками либо 16 верных ответов с одной или двумя подсказками.</dd></div>
+              <div><dt>1 балл</dt><dd>От 10 верных ответов с тремя подсказками.</dd></div>
+              <div><dt>0 баллов</dt><dd>Меньше 10 верных ответов.</dd></div>
+            </dl>
+            <p>Лучший результат миссии сохраняется в этом браузере. Чтобы баллы попали в профиль, запусти игру через «Рудзынг» и войди в аккаунт.</p>
+          </details>
+          {% if player %}
+            <p class="caption">Вы вошли как <strong>{{ player.name }}</strong>.{% if player.points is defined and player.points is not none %} Баллы на портале <strong>{{ player.points }}</strong>.{% endif %}</p>
+          {% elif linked %}
+            <p class="caption">Можно играть гостем. Войти и сохранить баллы получится после миссии.</p>
+          {% endif %}
+          {% if game and not game.result %}
+            <div class="actions"><a class="button outline" href="{{ url_for('play') }}">Продолжить «{{ mission.NameMission }}»</a></div>
+          {% endif %}
+        {% elif game.result %}
+          <p class="progress-label">{{ mission.NameMission }}</p>
+          <h1 id="page-heading">Миссия завершена</h1>
+          <p class="intro">Верных ответов <strong>{{ game.correct }} из {{ game.orders|length }}</strong></p>
+          <dl class="stats">
+            {% if game_record is not none %}<div><dt>{{ 'Новый рекорд' if game.get('new_record') else 'Лучший результат' }}</dt><dd>{{ game_record }} / {{ game.orders|length }}</dd></div>{% endif %}
+            <div><dt>Баллы</dt><dd>{{ points }} / 3</dd></div>
+            <div><dt>Подсказки</dt><dd>{{ game.hints }} / {{ hint_limit }}</dd></div>
+            <div><dt>Время</dt><dd>{{ game.seconds // 60 }}:{{ '%02d'|format(game.seconds % 60) }}</dd></div>
+          </dl>
+          {% if game.sync == 'saved' %}
+            <p class="notice success" role="status">{{ 'Баллы сохранены в «Рудзынге».' if points else 'Результат сохранён в «Рудзынге».' }}{% if player and player.points is defined and player.points is not none %} Всего на портале <strong>{{ player.points }}</strong>.{% endif %}</p>
+          {% elif game.sync == 'unknown' %}
+            <p class="notice" role="status">Портал не подтвердил начисление. Проверьте баллы в профиле «Рудзынга».</p>
+          {% elif game.sync == 'sending' %}
+            <p class="notice" role="status">Запрос на начисление отправляется.</p>
+          {% elif not points %}
+            <p class="caption">Для начисления баллов нужно набрать минимум {{ required_correct(game.orders|length) }} из {{ game.orders|length }} верных ответов.</p>
+          {% elif not linked %}
+            <p class="caption">Для записи баллов открой игру через «Рудзынг».</p>
+          {% endif %}
+          {% if linked and not player and game.sync == 'pending' %}
+            <details class="login">
+              <summary>Войти в «Рудзынг» и сохранить {{ 'баллы' if points else 'результат' }}</summary>
+              <form action="{{ url_for('login') }}" method="post">
+                {{ token() }}
+                <label>Логин<input name="login" autocomplete="username" required maxlength="256"></label>
+                <label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+                <div class="actions">
+                  <button class="button primary" type="submit">Войти</button>
+                  <a href="{{ register_url }}" target="_blank" rel="noopener noreferrer">Регистрация на портале</a>
+                </div>
+              </form>
+            </details>
+          {% endif %}
+          <div class="actions">
+            <form action="{{ url_for('begin', mission_id=game.mission) }}" method="post">
+              {{ token() }}<button class="button primary" type="submit" title="{{ labels.again.ru }}">{{ label('again') }}</button>
+            </form>
+            <a class="button outline" href="{{ url_for('index') }}">{{ label('missions') }}</a>
+          </div>
+          <details class="glossary">
+            <summary title="{{ labels.glossary.ru }}">{{ label('glossary') }}</summary>
+            <dl>
+              {% for word in glossary %}<div><dt lang="os-x-dgr">{{ word }}</dt><dd>{{ words[word] }}</dd></div>{% endfor %}
+            </dl>
+          </details>
+        {% else %}
+          {% set answered = game.choice is not none %}
+          {% set direction = puzzle.direction|default('') %}
+          {% set to_russian = direction == 'to-ru' %}
+          {% set completed = game.index + (1 if answered else 0) %}
+          <div class="round-progress">
+            <div class="round-metrics">
+              <span>Отвечено <strong>{{ completed }}/{{ game.orders|length }}</strong></span>
+              <span>Верно <strong>{{ game.correct }}</strong></span>
+              <span>Лучший <strong>{% if game_record is not none %}{{ game_record }}/{{ game.orders|length }}{% else %}—{% endif %}</strong></span>
+            </div>
+            <div class="route-track" role="progressbar" aria-label="Отвечено раундов" aria-valuemin="0" aria-valuemax="{{ game.orders|length }}" aria-valuenow="{{ completed }}">
+              {% for order in game.orders %}
+                {% set step = loop.index0 %}
+                {% set result = game.get('results', {}).get(step|string) %}
+                <span class="route-stop{% if step < completed %} passed{% endif %}{% if step == game.index and not answered %} active{% endif %}{% if result is sameas false %} missed-stop{% endif %}" aria-hidden="true"></span>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="round-content">
+          {% if direction %}
+            <div class="translation-prompt">
+              <p class="caption">{{ label(direction) }}</p>
+              <h1 id="page-heading" lang="{{ 'os-x-dgr' if to_russian else 'ru' }}">{{ puzzle.answer if to_russian else words[puzzle.answer] }}</h1>
+            </div>
+          {% else %}
+            <h1 id="page-heading">{{ label('odd') }}</h1>
+            <p class="intro">Три слова относятся к одной теме.</p>
+          {% endif %}
+          {% if answered %}
+            <div class="options" aria-label="Переводы слов">
+              {% for word in game.orders[game.index] %}
+                <div class="word revealed{% if word == puzzle.answer %} odd{% elif word == game.choice %} missed{% endif %}">
+                  <span class="word-text" lang="os-x-dgr">{{ word }}</span><small>{{ words[word] }}</small>
+                </div>
+              {% endfor %}
+            </div>
+            <div class="feedback{% if game.choice == puzzle.answer %} success{% endif %}" role="status" tabindex="-1" data-feedback>
+              {% if game.choice == puzzle.answer %}
+                <strong>{{ label('correct') }}</strong>
+              {% else %}
+                <strong>{{ label('incorrect') }}</strong>
+              {% endif %}
+              <p><span lang="os-x-dgr">{{ puzzle.answer }}</span> — {{ words[puzzle.answer] }}.{% if not direction %} Общая тема остальных слов — {{ puzzle.theme }}.{% endif %}</p>
+            </div>
+          {% else %}
+            <form class="options" action="{{ url_for('turn') }}" method="post" aria-label="Варианты ответа">
+              {{ turn('answer') }}
+              {% for word in game.orders[game.index] %}
+                <button class="word" name="word" value="{{ word }}" type="submit" data-answer="{{ loop.index }}" aria-keyshortcuts="{{ loop.index }}">
+                  <kbd aria-hidden="true">{{ loop.index }}</kbd><span class="word-text" lang="{{ 'ru' if to_russian else 'os-x-dgr' }}">{{ words[word] if to_russian else word }}</span>
+                </button>
+              {% endfor %}
+            </form>
+            {% if game.shown_hint %}
+                <p class="notice hint-note" role="status" tabindex="-1" data-feedback>
+                  {% if direction %}Первая буква ответа — <strong lang="{{ 'ru' if to_russian else 'os-x-dgr' }}">{{ (words[puzzle.answer] if to_russian else puzzle.answer)[0] }}</strong>.
+                  {% else %}Общая тема — <strong>{{ puzzle.theme }}</strong>.{% endif %}
+                </p>
+            {% endif %}
+          {% endif %}
+          </div>
+          <div class="round-actions">
+            <form action="{{ url_for('turn') }}" method="post">
+              {{ turn('hint') }}
+              <button class="button outline hint-button" type="submit" title="{{ labels.hint.ru }}"{% if answered or game.shown_hint or game.hints == hint_limit %} disabled{% endif %}>
+                {{ label('hint') }} <small>{{ hint_limit - game.hints }}/{{ hint_limit }}</small>
+              </button>
+            </form>
+            <form action="{{ url_for('turn') }}" method="post">
+              {{ turn('advance') }}
+              <button class="button primary" type="submit" data-next{% if not answered %} disabled{% endif %}{% if game.index + 1 == game.orders|length %} title="Посмотреть результат"{% endif %}>{{ label('next') }} <span aria-hidden="true">→</span></button>
+            </form>
+          </div>
+        {% endif %}
+      </section>
+    </main>
+  </div>
+</body>
+</html>
